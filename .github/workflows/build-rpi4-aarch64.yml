@@ -13,6 +13,11 @@ on:
           - cortex-a76
           - cortex-a53
           - generic
+      release_tag:
+        description: 'Optional SemVer release tag override (leave blank to auto-increment v<version>-rpi4.<N>)'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -36,6 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
@@ -79,12 +85,21 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml linux_graphics::tests
 
-      - name: Resolve package stem
+      - name: Resolve SemVer release tag & generate release notes
         id: package
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag || '' }}
         run: |
-          APP_VERSION=$(node -e "import('./scripts/version.mjs').then(async m => console.log(await m.readAppVersion()))")
-          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
-          echo "stem=EasyCLIProxyAPI-v${APP_VERSION}-Linux-aarch64-rpi4-${TARGET_CPU}" >> "$GITHUB_OUTPUT"
+          EXPLICIT_TAG="$INPUT_RELEASE_TAG"
+          if [ -z "$EXPLICIT_TAG" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            EXPLICIT_TAG="$GITHUB_REF_NAME"
+          fi
+          node scripts/rpi4-release-meta.mjs \
+            --target-cpu "$TARGET_CPU" \
+            --repo "${{ github.repository }}" \
+            --notes-file release-notes.md \
+            --tag "$EXPLICIT_TAG"
+          cat release-notes.md
 
       - name: Build Tauri binary (Cortex-A72 + Fat LTO + Strip)
         env:
@@ -145,36 +160,9 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: v${{ steps.package.outputs.version }}-rpi4
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
           ARCHIVE_FILE: ${{ steps.package.outputs.stem }}.tar.gz
-          REPO_SLUG: ${{ github.repository }}
         run: |
-          cat <<EOF > release-notes.md
-          Raspberry Pi 4B (\`${{ env.TARGET_CPU }}\` / \`aarch64\`) build of **EasyCLIProxyAPI** optimized for **Void Linux (glibc)** running in borderless kiosk mode under **Cage** + **seatd**.
-
-          ### Paste to Install (Void Linux RPi4B glibc)
-          \`\`\`sh
-          curl -fsSL https://github.com/${REPO_SLUG}/releases/latest/download/install-void-rpi4.sh | sudo sh
-          \`\`\`
-          > Installs Void dependencies (\`cage\`, \`seatd\`, \`dbus\`, \`libwebkit2gtk41\`, \`gtk+3\`, \`libsoup3\`, \`mesa-dri\`, \`dejavu-fonts-ttf\`), enables \`dbus\`/\`seatd\` \`runit\` services, adds your user to \`_seatd\`/\`video\`/\`input\`/\`render\`, verifies SHA-256, and installs to \`/opt/proxy-gui\` + \`/usr/local/bin/proxy-gui-cage\`.
-          > If this is your first install, log out and back into your TTY once so new group memberships apply.
-
-          ### Paste to Run (through Cage from TTY)
-          \`\`\`sh
-          proxy-gui-cage
-          \`\`\`
-          Software-rendering fallback (if needed for a specific display/driver):
-          \`\`\`sh
-          proxy-gui-cage --software
-          \`\`\`
-
-          ### Highlights
-          - **Cage Kiosk Mode**: Borderless fullscreen (\`--kiosk\` / \`CPA_KIOSK=1\`), no GTK titlebar, no tray/close-prompt traps, \`cage -s\` VT switching preserved.
-          - **Void Linux + \`seatd\`**: Auto-creates \`XDG_RUNTIME_DIR\`, selects \`LIBSEAT_BACKEND=seatd\`, disables AT-SPI D-Bus overhead (\`NO_AT_BRIDGE=1\`, \`GTK_A11Y=none\`), and caps WebKit Skia painting threads for responsive input.
-          - **RPi4 Performance**: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped binary, WebKitGTK DMA-BUF + native Wayland, smooth scrolling disabled, and guaranteed \`lite\` UI mode injected at DocumentStart.
-          - **Tip for 1440p / 4K monitors**: Appending \`video=HDMI-A-1:1920x1080@60\` to \`/boot/cmdline.txt\` reduces GPU pixel load by 44%+ on RPi4B.
-          EOF
-
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$ARCHIVE_FILE" install-void-rpi4.sh SHA256SUMS.txt --clobber
             gh release edit "$RELEASE_TAG" \
@@ -193,20 +181,14 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
           PACKAGE_NAME: ${{ steps.package.outputs.stem }}
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
           REPO_SLUG: ${{ github.repository }}
         run: |
           {
-            echo "### Raspberry Pi 4B (Void Linux + Cage / ${{ env.TARGET_CPU }}) Build"
+            echo "### Raspberry Pi 4B (Void Linux + Cage / ${{ env.TARGET_CPU }}) — \`$RELEASE_TAG\`"
+            echo "- Release: https://github.com/${REPO_SLUG}/releases/tag/${RELEASE_TAG}"
             echo "- Package: [\`$PACKAGE_NAME.tar.gz\`]($ARTIFACT_URL)"
             echo "- Rust flags: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped"
-            echo "- Graphics: WebKitGTK DMA-BUF + native Wayland (\`GDK_BACKEND=wayland\`), borderless \`--kiosk\` mode"
             echo ""
-            echo "#### Paste to Install"
-            echo '```sh'
-            echo "curl -fsSL https://github.com/${REPO_SLUG}/releases/latest/download/install-void-rpi4.sh | sudo sh"
-            echo '```'
-            echo "#### Paste to Run"
-            echo '```sh'
-            echo "proxy-gui-cage"
-            echo '```'
+            cat release-notes.md
           } >> "$GITHUB_STEP_SUMMARY"

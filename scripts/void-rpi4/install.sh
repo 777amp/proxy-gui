@@ -94,15 +94,24 @@ log "Fetching release metadata from ${API_URL}..."
 RELEASE_JSON="${TMP_DIR}/release.json"
 curl -fsSL -H "Accept: application/vnd.github+json" "$API_URL" -o "$RELEASE_JSON"
 
+RELEASE_TAG=$(
+  grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$RELEASE_JSON" \
+    | head -n 1 \
+    | sed 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/' || true
+)
+if [ -n "$RELEASE_TAG" ]; then
+  log "Resolved release: ${RELEASE_TAG}"
+fi
+
 TARBALL_URL=$(
-  grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*Linux-aarch64-rpi4-'"${TARGET_CPU}"'\.tar\.gz"' "$RELEASE_JSON" \
+  grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*Linux-aarch64-[^"]*'"${TARGET_CPU}"'\.tar\.gz"' "$RELEASE_JSON" \
     | head -n 1 \
     | sed 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/'
 )
 if [ -z "$TARBALL_URL" ]; then
-  # Fallback to any aarch64-rpi4 tarball in the release.
+  # Fallback to any aarch64 tarball in the release.
   TARBALL_URL=$(
-    grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*Linux-aarch64-rpi4-[^"]*\.tar\.gz"' "$RELEASE_JSON" \
+    grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*Linux-aarch64-[^"]*\.tar\.gz"' "$RELEASE_JSON" \
       | head -n 1 \
       | sed 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/'
   )
