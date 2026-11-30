@@ -671,6 +671,10 @@ fn read_portal_theme() -> Option<tauri::Theme> {
     use dbus::{arg::Variant, blocking::Connection};
     use std::time::Duration;
 
+    if !std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+
     let connection = Connection::new_session().ok()?;
     let proxy = connection.with_proxy(
         "org.freedesktop.portal.Desktop",

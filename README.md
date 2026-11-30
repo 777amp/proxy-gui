@@ -25,6 +25,30 @@ quota inspection, usage records, model aliases, and agent client configuration i
 The application is built with Tauri, React, and Rust. It can carry a matching CLIProxyAPI core
 archive, making first-time setup and offline installation easier.
 
+## Raspberry Pi 4B (Void Linux + Cage)
+
+Optimized `aarch64` (`cortex-a72`) builds for **Void Linux (glibc)** running in borderless kiosk mode under **Cage** + **`seatd`** are published automatically via GitHub Actions.
+
+**Paste to install:**
+
+```sh
+curl -fsSL https://github.com/777amp/proxy-gui/releases/latest/download/install-void-rpi4.sh | sudo sh
+```
+
+*(On first install, log out and back into your TTY once so new `_seatd`/`video`/`input`/`render` group memberships take effect.)*
+
+**Paste to run (from a TTY):**
+
+```sh
+proxy-gui-cage
+```
+
+If you need software rendering fallback on a specific display/driver:
+
+```sh
+proxy-gui-cage --software
+```
+
 ## Feature Tour
 
 ### Home dashboard and local API endpoints

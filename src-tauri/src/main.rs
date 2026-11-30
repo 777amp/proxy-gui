@@ -2682,9 +2682,14 @@ fn main() {
             }
         }
     };
+    #[cfg(target_os = "linux")]
+    let kiosk_mode = linux_graphics::kiosk_mode();
+    #[cfg(not(target_os = "linux"))]
+    let kiosk_mode = false;
     let initial_window_size = configured_window_size(&gui_config);
     let initial_window_position = configured_window_position(&gui_config);
-    let start_hidden = !switch_start && !remote_launch && should_start_hidden(&gui_config);
+    let start_hidden =
+        !kiosk_mode && !switch_start && !remote_launch && should_start_hidden(&gui_config);
 
     let context = tauri::generate_context!();
     #[cfg(target_os = "linux")]
@@ -2799,7 +2804,14 @@ fn main() {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let app = app.on_window_event(move |window, event| {
-        if !remote_launch && !window.state::<CoreProcessState>().remote_selected.load(Ordering::Acquire) && window.label() == "main" {
+        if !kiosk_mode
+            && !remote_launch
+            && !window
+                .state::<CoreProcessState>()
+                .remote_selected
+                .load(Ordering::Acquire)
+            && window.label() == "main"
+        {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if let Err(error) = window.emit(WINDOWS_CLOSE_REQUEST_EVENT, ()) {
@@ -2851,20 +2863,24 @@ fn main() {
                 eprintln!("Failed to load agent system prompt configuration: {error}");
             }
             restore_agent_prompt_proxies(app.handle().clone());
-            if let Err(error) = restore_main_window_geometry(app.handle()) {
-                eprintln!("{error}");
+            if !kiosk_mode {
+                if let Err(error) = restore_main_window_geometry(app.handle()) {
+                    eprintln!("{error}");
+                }
+                app.state::<MainWindowState>()
+                    .position_tracking
+                    .store(true, Ordering::Release);
             }
-            app.state::<MainWindowState>()
-                .position_tracking
-                .store(true, Ordering::Release);
 
             #[cfg(target_os = "macos")]
             setup_macos_tray(app)?;
             #[cfg(target_os = "linux")]
-            if let Err(error) = setup_windows_tray(app) {
-                eprintln!(
-                    "Failed to set up Linux tray; keeping the main window available: {error}"
-                );
+            if !kiosk_mode {
+                if let Err(error) = setup_windows_tray(app) {
+                    eprintln!(
+                        "Failed to set up Linux tray; keeping the main window available: {error}"
+                    );
+                }
             }
             #[cfg(target_os = "windows")]
             setup_windows_tray(app)?;

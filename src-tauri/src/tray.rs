@@ -214,6 +214,10 @@ pub(crate) fn linux_tray_available(app_handle: &tauri::AppHandle) -> bool {
         return false;
     }
 
+    if !std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|value| !value.is_empty()) {
+        return false;
+    }
+
     let Ok(connection) = Connection::new_session() else {
         return false;
     };

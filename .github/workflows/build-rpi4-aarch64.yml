@@ -17,6 +17,8 @@ on:
     branches:
       - main
       - 'perf/rpi4-*'
+    tags:
+      - 'v*'
 
 concurrency:
   group: rpi4-aarch64-${{ github.ref }}
@@ -73,6 +75,10 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      - name: Run Linux graphics & kiosk unit tests
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml linux_graphics::tests
+
       - name: Resolve package stem
         id: package
         run: |
@@ -92,7 +98,17 @@ jobs:
           bunx --package @tauri-apps/cli@2.12.3 tauri build --no-bundle \
             --config '{"build":{"beforeBuildCommand":""}}'
 
-      - name: Prepare portable Raspberry Pi package
+      - name: Verify Void Linux glibc ABI & shared library links
+        run: |
+          echo "=== DT_NEEDED libraries ==="
+          readelf -d src-tauri/target/release/cpa-gui | grep NEEDED
+          echo "=== Max GLIBC symbol version ==="
+          readelf -sW src-tauri/target/release/cpa-gui | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -n 10
+          if readelf -d src-tauri/target/release/cpa-gui | grep -q 'libssl\.so'; then
+            echo "Warning: unexpected direct OpenSSL dependency" >&2
+          fi
+
+      - name: Prepare portable Raspberry Pi package (with Cage launcher)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -102,44 +118,94 @@ jobs:
             --os linux \
             --arch aarch64 \
             --download true
+          install -m 0755 scripts/void-rpi4/proxy-gui-cage "release/${{ steps.package.outputs.stem }}/proxy-gui-cage"
 
-      - name: Archive Raspberry Pi release
+      - name: Archive Raspberry Pi release & generate checksums
         run: |
           tar -czf "${{ steps.package.outputs.stem }}.tar.gz" -C release "${{ steps.package.outputs.stem }}"
-          ls -lh "${{ steps.package.outputs.stem }}.tar.gz"
+          cp scripts/void-rpi4/install.sh install-void-rpi4.sh
+          chmod 0755 install-void-rpi4.sh
+          sha256sum "${{ steps.package.outputs.stem }}.tar.gz" install-void-rpi4.sh > SHA256SUMS.txt
+          ls -lh "${{ steps.package.outputs.stem }}.tar.gz" install-void-rpi4.sh SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Upload Raspberry Pi 4 artifact
         id: upload
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.stem }}
-          path: ${{ steps.package.outputs.stem }}.tar.gz
+          path: |
+            ${{ steps.package.outputs.stem }}.tar.gz
+            install-void-rpi4.sh
+            SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: v${{ steps.package.outputs.version }}-rpi4
           ARCHIVE_FILE: ${{ steps.package.outputs.stem }}.tar.gz
+          REPO_SLUG: ${{ github.repository }}
         run: |
+          cat <<EOF > release-notes.md
+          Raspberry Pi 4B (\`${{ env.TARGET_CPU }}\` / \`aarch64\`) build of **EasyCLIProxyAPI** optimized for **Void Linux (glibc)** running in borderless kiosk mode under **Cage** + **seatd**.
+
+          ### Paste to Install (Void Linux RPi4B glibc)
+          \`\`\`sh
+          curl -fsSL https://github.com/${REPO_SLUG}/releases/latest/download/install-void-rpi4.sh | sudo sh
+          \`\`\`
+          > Installs Void dependencies (\`cage\`, \`seatd\`, \`dbus\`, \`webkit2gtk41\`, \`gtk+3\`, \`libsoup3\`, \`mesa-dri\`, \`font-dejavu-ttf\`), enables \`dbus\`/\`seatd\` \`runit\` services, adds your user to \`_seatd\`/\`video\`/\`input\`/\`render\`, verifies SHA-256, and installs to \`/opt/proxy-gui\` + \`/usr/local/bin/proxy-gui-cage\`.
+          > If this is your first install, log out and back into your TTY once so new group memberships apply.
+
+          ### Paste to Run (through Cage from TTY)
+          \`\`\`sh
+          proxy-gui-cage
+          \`\`\`
+          Software-rendering fallback (if needed for a specific display/driver):
+          \`\`\`sh
+          proxy-gui-cage --software
+          \`\`\`
+
+          ### Highlights
+          - **Cage Kiosk Mode**: Borderless fullscreen (\`--kiosk\` / \`CPA_KIOSK=1\`), no GTK titlebar, no tray/close-prompt traps, \`cage -s\` VT switching preserved.
+          - **Void Linux + \`seatd\`**: Auto-creates \`XDG_RUNTIME_DIR\`, selects \`LIBSEAT_BACKEND=seatd\`, wraps with \`dbus-run-session\` when available, and short-circuits D-Bus probes when headless.
+          - **RPi4 Performance**: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped binary, WebKitGTK DMA-BUF + native Wayland, and automatic \`lite\` UI mode.
+          EOF
+
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$ARCHIVE_FILE" --clobber
+            gh release upload "$RELEASE_TAG" "$ARCHIVE_FILE" install-void-rpi4.sh SHA256SUMS.txt --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "$RELEASE_TAG (Raspberry Pi 4B Void Linux + Cage)" \
+              --notes-file release-notes.md \
+              --latest
           else
-            gh release create "$RELEASE_TAG" "$ARCHIVE_FILE" \
+            gh release create "$RELEASE_TAG" "$ARCHIVE_FILE" install-void-rpi4.sh SHA256SUMS.txt \
               --target "${{ github.sha }}" \
-              --title "$RELEASE_TAG (Raspberry Pi 4B aarch64)" \
-              --notes "Raspberry Pi 4B (\`${{ env.TARGET_CPU }}\` / \`aarch64\`) optimized build of EasyCLIProxyAPI with WebKitGTK DMA-BUF + native Wayland, performance-first lite UI mode, lazy-loaded routes, and fat LTO."
+              --title "$RELEASE_TAG (Raspberry Pi 4B Void Linux + Cage)" \
+              --notes-file release-notes.md \
+              --latest
           fi
 
       - name: Write build summary
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
           PACKAGE_NAME: ${{ steps.package.outputs.stem }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
-          echo "### Raspberry Pi 4 (aarch64 / ${{ env.TARGET_CPU }}) Build" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Package: [\`$PACKAGE_NAME.tar.gz\`]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Rust flags: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Graphics: DMA-BUF hardware rendering + native Wayland enabled by default on aarch64 Linux" >> "$GITHUB_STEP_SUMMARY"
-          echo "- UI: Performance-first lite mode enabled automatically on Linux ARM (native scrollbars, no backdrop-filter blurs or animations)" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Raspberry Pi 4B (Void Linux + Cage / ${{ env.TARGET_CPU }}) Build"
+            echo "- Package: [\`$PACKAGE_NAME.tar.gz\`]($ARTIFACT_URL)"
+            echo "- Rust flags: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped"
+            echo "- Graphics: WebKitGTK DMA-BUF + native Wayland (\`GDK_BACKEND=wayland\`), borderless \`--kiosk\` mode"
+            echo ""
+            echo "#### Paste to Install"
+            echo '```sh'
+            echo "curl -fsSL https://github.com/${REPO_SLUG}/releases/latest/download/install-void-rpi4.sh | sudo sh"
+            echo '```'
+            echo "#### Paste to Run"
+            echo '```sh'
+            echo "proxy-gui-cage"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

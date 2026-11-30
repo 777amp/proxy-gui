@@ -1,0 +1,59 @@
+#!/bin/sh
+# Launch EasyCLIProxyAPI in borderless kiosk mode under Cage on Void Linux (Raspberry Pi 4B).
+set -eu
+
+INSTALL_DIR="${PROXY_GUI_DIR:-/opt/proxy-gui}"
+APP_BIN="${INSTALL_DIR}/EasyCLIProxyAPI"
+
+if [ ! -x "$APP_BIN" ]; then
+  # Fallback when executed directly from an extracted portable directory.
+  SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  if [ -x "${SCRIPT_DIR}/EasyCLIProxyAPI" ]; then
+    APP_BIN="${SCRIPT_DIR}/EasyCLIProxyAPI"
+  else
+    printf 'Error: EasyCLIProxyAPI binary not found at %s\n' "$APP_BIN" >&2
+    exit 1
+  fi
+fi
+
+if ! command -v cage >/dev/null 2>&1; then
+  printf 'Error: cage is not installed. Run: sudo xbps-install -Sy cage\n' >&2
+  exit 1
+fi
+
+# Minimal Void Linux with seatd (no elogind) does not automatically create XDG_RUNTIME_DIR.
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+  XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
+  export XDG_RUNTIME_DIR
+fi
+if [ ! -d "$XDG_RUNTIME_DIR" ]; then
+  mkdir -p "$XDG_RUNTIME_DIR"
+  chmod 0700 "$XDG_RUNTIME_DIR"
+fi
+
+# Prefer seatd when its socket is available and no backend was explicitly chosen.
+if [ -z "${LIBSEAT_BACKEND:-}" ] && [ -S /run/seatd.sock ]; then
+  export LIBSEAT_BACKEND=seatd
+fi
+
+# Configure native Wayland + borderless kiosk mode for Cage.
+export XDG_CURRENT_DESKTOP=cage
+export XDG_SESSION_DESKTOP=cage
+export XDG_SESSION_TYPE=wayland
+export GDK_BACKEND=wayland
+export CPA_KIOSK=1
+
+# Optional --software flag disables WebKitGTK DMA-BUF if a monitor/Mesa driver hits quirks.
+for arg in "$@"; do
+  if [ "$arg" = "--software" ]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    break
+  fi
+done
+
+# Cage -s enables Ctrl+Alt+F1..F6 VT switching so you are never trapped in kiosk mode.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+  exec dbus-run-session -- cage -s -- "$APP_BIN" --kiosk "$@"
+else
+  exec cage -s -- "$APP_BIN" --kiosk "$@"
+fi
