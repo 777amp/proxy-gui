@@ -658,9 +658,18 @@ pub(crate) async fn prepare_oauth(app: &tauri::AppHandle) {
 }
 
 pub(crate) fn start_monitor(app: tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    let interval = if cfg!(target_arch = "aarch64") || crate::linux_graphics::kiosk_mode() {
+        Duration::from_secs(45)
+    } else {
+        Duration::from_secs(15)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let interval = Duration::from_secs(15);
+
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(15)).await;
+            tokio::time::sleep(interval).await;
             if app
                 .state::<CoreProcessState>()
                 .shutting_down

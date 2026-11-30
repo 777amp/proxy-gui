@@ -1799,6 +1799,14 @@ fn start_core_process_once(
     ] {
         command.env_remove(variable);
     }
+    #[cfg(target_os = "linux")]
+    if (cfg!(target_arch = "aarch64") || crate::linux_graphics::kiosk_mode())
+        && std::env::var_os("GOMAXPROCS").is_none()
+    {
+        // Keep Go core concurrency bounded on 4-core Raspberry Pi CPUs so
+        // Cage, libinput, and WebKitGTK never starve for scheduling slices.
+        command.env("GOMAXPROCS", "2");
+    }
 
     let mut child = match spawn_core_child(command) {
         Ok(child) => child,
@@ -2057,6 +2065,8 @@ fn configure_child_lifetime(command: &mut Command) {
         use std::os::unix::process::CommandExt;
 
         let parent_process_id = unsafe { libc::getpid() };
+        let deprioritize_core =
+            cfg!(target_arch = "aarch64") || crate::linux_graphics::kiosk_mode();
         unsafe {
             command.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
@@ -2067,6 +2077,20 @@ fn configure_child_lifetime(command: &mut Command) {
                     return Err(io::Error::other(
                         "EasyCLIProxyAPI exited before the core process started",
                     ));
+                }
+
+                if deprioritize_core {
+                    // Best-effort: yield CPU (nice +10) and disk I/O (best-effort
+                    // class 2, lowest priority 7) to the compositor and UI.
+                    let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                    const IOPRIO_WHO_PROCESS: libc::c_int = 1;
+                    const IOPRIO_PRIO_BE_LOWEST: libc::c_int = (2 << 13) | 7;
+                    let _ = libc::syscall(
+                        libc::SYS_ioprio_set,
+                        IOPRIO_WHO_PROCESS,
+                        0 as libc::c_int,
+                        IOPRIO_PRIO_BE_LOWEST,
+                    );
                 }
 
                 Ok(())

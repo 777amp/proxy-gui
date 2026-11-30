@@ -62,5 +62,49 @@ for arg in "$@"; do
   fi
 done
 
+# Optional renderer toggle for A/B testing:
+#   PROXY_GUI_RENDER=gpu (default) — hardware Skia GPU + DMA-BUF
+#   PROXY_GUI_RENDER=cpu           — software Skia CPU rendering
+case "${PROXY_GUI_RENDER:-gpu}" in
+  cpu|CPU)
+    export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    ;;
+esac
+
+# Default display mode for Raspberry Pi 4B: 1920x1080@60 cuts pixel fill load by ~44%
+# compared to 2560x1440 while keeping text crisp. Set PROXY_GUI_MODE=native to keep
+# the monitor's preferred EDID mode (e.g. 1440p), or pass a custom WxH[@Hz] mode.
+TARGET_MODE="${PROXY_GUI_MODE:-1920x1080@60}"
+case "$TARGET_MODE" in
+  1080p|1080P) TARGET_MODE="1920x1080@60" ;;
+  720p|720P)   TARGET_MODE="1280x720@60" ;;
+esac
+export PROXY_GUI_TARGET_MODE="$TARGET_MODE"
+
 # Cage -s enables Ctrl+Alt+F1..F6 VT switching so you are never trapped in kiosk mode.
-exec cage -s -- "$APP_BIN" --kiosk "$@"
+# Pass -x (disable Xwayland) when supported by the installed Cage version.
+CAGE_FLAGS="-s"
+if cage -h 2>&1 | grep -q -- '-x'; then
+  CAGE_FLAGS="-s -x"
+fi
+
+# Run a tiny wrapper inside Cage so we can:
+#  1) unset DISPLAY (prevents Cage's lazy Xwayland from spawning even on Cage <= 0.3.1),
+#  2) apply wlr-randr mode switching on the active Wayland display,
+#  3) exec EasyCLIProxyAPI directly so no extra shell process remains.
+# shellcheck disable=SC2086
+exec cage $CAGE_FLAGS -- /bin/sh -c '
+  unset DISPLAY
+  if [ "${PROXY_GUI_TARGET_MODE:-native}" != "native" ] && command -v wlr-randr >/dev/null 2>&1; then
+    OUT=$(wlr-randr 2>/dev/null | awk "/^[^[:space:]]/ { print \$1; exit }")
+    if [ -n "$OUT" ]; then
+      wlr-randr --output "$OUT" --mode "$PROXY_GUI_TARGET_MODE" 2>/dev/null \
+        || wlr-randr --output "$OUT" --mode "${PROXY_GUI_TARGET_MODE%@*}" 2>/dev/null \
+        || true
+    fi
+  fi
+  APP="$1"
+  shift
+  exec "$APP" --kiosk "$@"
+' -- "$APP_BIN" "$@"

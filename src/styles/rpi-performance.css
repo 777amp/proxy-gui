@@ -9,20 +9,13 @@
 :root[data-perf-mode='lite'] *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+  animation: none !important;
+  animation-duration: 0ms !important;
+  transition: none !important;
   transition-duration: 0ms !important;
   transition-delay: 0ms !important;
   scroll-behavior: auto !important;
   text-shadow: none !important;
-}
-
-/* Disable view/dialog/notice entrance animations while keeping essential
- * functional spinners lightweight. */
-:root[data-perf-mode='lite'] .content > :not([hidden]),
-:root[data-perf-mode='lite'] [role='tabpanel']:not([hidden]),
-:root[data-perf-mode='lite'] .app-dialog,
-:root[data-perf-mode='lite'] .app-notice-entry,
-:root[data-perf-mode='lite'] .app-notice-entry[data-closing='true'] {
-  animation: none !important;
 }
 
 /* Replace translucent blurred surfaces with fast opaque fills and isolate

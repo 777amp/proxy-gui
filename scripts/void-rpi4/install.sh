@@ -43,9 +43,10 @@ if ! command -v xbps-install >/dev/null 2>&1; then
   die "xbps-install not found. This installer is designed for Void Linux."
 fi
 
-log "Installing Void Linux runtime dependencies (Cage, seatd, WebKitGTK 4.1, Mesa, fonts)..."
+log "Installing Void Linux runtime dependencies (Cage, wlr-randr, seatd, WebKitGTK 4.1, Mesa, fonts)..."
 xbps-install -Sy \
   cage \
+  wlr-randr \
   seatd \
   dbus \
   libwebkit2gtk41 \
@@ -64,6 +65,30 @@ for svc in dbus seatd; do
     ln -s "/etc/sv/${svc}" "/var/service/${svc}"
   fi
 done
+
+# Set CPU governor to 'performance' on Raspberry Pi 4B so bursty WebKit/input work
+# does not stall waiting for cpufreq ramp-up. Skip with PROXY_GUI_CPU_GOV=skip.
+if [ "${PROXY_GUI_CPU_GOV:-performance}" != "skip" ] && [ -d /sys/devices/system/cpu/cpu0/cpufreq ]; then
+  log "Configuring persistent 'performance' CPU governor runit service..."
+  mkdir -p /etc/sv/proxy-gui-cpugov
+  cat <<'EOF' > /etc/sv/proxy-gui-cpugov/run
+#!/bin/sh
+for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+  [ -w "$gov" ] && printf 'performance\n' > "$gov" 2>/dev/null || true
+done
+if command -v pause >/dev/null 2>&1; then
+  exec pause
+fi
+exec sleep 2147483647
+EOF
+  chmod 0755 /etc/sv/proxy-gui-cpugov/run
+  if [ ! -e /var/service/proxy-gui-cpugov ]; then
+    ln -s /etc/sv/proxy-gui-cpugov /var/service/proxy-gui-cpugov
+  fi
+  for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -w "$gov" ] && printf 'performance\n' > "$gov" 2>/dev/null || true
+  done
+fi
 
 # Add the invoking user to seatd / GPU / input groups so Cage can open DRM and input devices.
 TARGET_USER="${SUDO_USER:-}"
@@ -181,7 +206,9 @@ if [ "$GROUPS_CHANGED" -eq 1 ]; then
   printf 'NOTE: User %s was added to _seatd/video/input/render groups.\n' "$TARGET_USER"
   printf '      Log out and log back into your TTY once before launching.\n\n'
 fi
-printf 'Run EasyCLIProxyAPI through Cage from a TTY:\n'
+printf 'Run EasyCLIProxyAPI through Cage from a TTY (defaults to 1080p@60):\n'
 printf '  proxy-gui-cage\n\n'
-printf 'If your display needs software rendering fallback:\n'
-printf '  proxy-gui-cage --software\n'
+printf 'Optional overrides:\n'
+printf '  PROXY_GUI_MODE=native proxy-gui-cage   # keep native monitor resolution (e.g. 1440p)\n'
+printf '  PROXY_GUI_RENDER=cpu  proxy-gui-cage   # test Skia CPU rendering\n'
+printf '  proxy-gui-cage --software              # disable WebKit DMA-BUF\n'

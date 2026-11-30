@@ -43,13 +43,13 @@ curl -fsSL https://github.com/777amp/proxy-gui/releases/latest/download/install-
 proxy-gui-cage
 ```
 
-If you need software rendering fallback on a specific display/driver:
+By default `proxy-gui-cage` disables Xwayland, sets the display mode to `1920x1080@60` via `wlr-randr` (cutting GPU fill load by ~44% on 1440p monitors), and runs with Skia GPU acceleration. Optional overrides:
 
 ```sh
-proxy-gui-cage --software
+PROXY_GUI_MODE=native proxy-gui-cage   # keep native monitor resolution (e.g. 1440p)
+PROXY_GUI_RENDER=cpu  proxy-gui-cage   # test Skia CPU rendering
+proxy-gui-cage --software              # disable WebKit DMA-BUF fallback
 ```
-
-> **Tip for 1440p / 4K monitors:** Raspberry Pi 4B's V3D GPU renders much more smoothly at 1080p than 1440p/4K (44%+ fewer pixels per frame). You can lock HDMI output to 1080p60 by appending `video=HDMI-A-1:1920x1080@60` to `/boot/cmdline.txt` and rebooting.
 
 ## Feature Tour
 
