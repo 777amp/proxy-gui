@@ -10,7 +10,9 @@
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
   scroll-behavior: auto !important;
+  text-shadow: none !important;
 }
 
 /* Disable view/dialog/notice entrance animations while keeping essential
@@ -43,7 +45,24 @@
   background: var(--sidebar-bg, var(--bg-sidebar, var(--color-surface)));
 }
 
-/* Simplify heavy box-shadows on cards and panels to reduce repaint cost. */
+/* Eliminate expensive box-shadows and isolate repaints on cards/panels/buttons
+ * so high-polling-rate mice (e.g. 1000 Hz) don't trigger full-screen repaints. */
+:root[data-perf-mode='lite'] :is(
+  .card,
+  .panel,
+  .usage-stat-card,
+  .routing-card,
+  .plugin-card,
+  .auth-file-card,
+  .agent-card,
+  button,
+  input,
+  select,
+  textarea
+) {
+  box-shadow: none !important;
+}
+
 :root[data-perf-mode='lite'] :is(
   .card,
   .panel,
@@ -53,7 +72,7 @@
   .auth-file-card,
   .agent-card
 ) {
-  box-shadow: none !important;
+  contain: layout style;
 }
 
 /* Native compositor-accelerated scrollbars in lite mode. */

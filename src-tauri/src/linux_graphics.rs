@@ -81,6 +81,7 @@ fn defaults(
     get: impl Fn(&str) -> Option<OsString>,
     nvidia_driver: bool,
     aarch64_linux: bool,
+    kiosk: bool,
     force_software: bool,
 ) -> Vec<(&'static str, &'static str)> {
     let mut values = Vec::new();
@@ -102,7 +103,56 @@ fn defaults(
             values.push(("GDK_BACKEND", "x11,wayland"));
         }
     }
+    // On Raspberry Pi / kiosk sessions, disable the AT-SPI D-Bus accessibility
+    // bridge (which serializes every GTK/WebKit hover and DOM event over D-Bus)
+    // and cap WebKit Skia painting threads so Cage/libinput stay responsive on
+    // 4-core Cortex-A72 CPUs.
+    if aarch64_linux || kiosk {
+        if get("NO_AT_BRIDGE").is_none() {
+            values.push(("NO_AT_BRIDGE", "1"));
+        }
+        if get("GTK_A11Y").is_none() {
+            values.push(("GTK_A11Y", "none"));
+        }
+        if get("WEBKIT_SKIA_GPU_PAINTING_THREADS").is_none() {
+            values.push(("WEBKIT_SKIA_GPU_PAINTING_THREADS", "2"));
+        }
+        if get("WEBKIT_SKIA_CPU_PAINTING_THREADS").is_none() {
+            values.push(("WEBKIT_SKIA_CPU_PAINTING_THREADS", "2"));
+        }
+    }
     values
+}
+
+/// Tune WebKitGTK on aarch64 Linux / kiosk sessions:
+/// - Inject `window.__CPA_DEFAULT_PERF_MODE__ = 'lite'` at DocumentStart so
+///   lite mode activates reliably even when WebKitGTK spoofs `Linux x86_64`.
+/// - Disable animated smooth scrolling and page cache to reduce CPU/GPU and RAM pressure.
+pub(super) fn configure_main_webview(window: &tauri::WebviewWindow, kiosk: bool) {
+    if !(cfg!(target_arch = "aarch64") || kiosk) {
+        return;
+    }
+    let _ = window.with_webview(|webview| {
+        use webkit2gtk::{
+            SettingsExt, UserContentInjectedFrames, UserContentManagerExt, UserScript,
+            UserScriptInjectionTime, WebViewExt,
+        };
+        let inner = webview.inner();
+        if let Some(settings) = inner.settings() {
+            settings.set_enable_smooth_scrolling(false);
+            settings.set_enable_page_cache(false);
+        }
+        if let Some(manager) = inner.user_content_manager() {
+            let script = UserScript::new(
+                "window.__CPA_DEFAULT_PERF_MODE__='lite';try{document.documentElement.dataset.perfMode='lite';}catch(_){}",
+                UserContentInjectedFrames::TopFrame,
+                UserScriptInjectionTime::Start,
+                &[],
+                &[],
+            );
+            manager.add_script(&script);
+        }
+    });
 }
 
 fn nvidia_driver_loaded() -> bool {
@@ -115,11 +165,13 @@ fn nvidia_driver_loaded() -> bool {
 pub(super) unsafe fn configure() {
     let aarch64_linux = cfg!(target_arch = "aarch64");
     let args: Vec<OsString> = env::args_os().collect();
+    let kiosk = is_kiosk_mode(&args, |key| env::var_os(key));
     let force_software = software_rendering_requested(&args);
     for (key, value) in defaults(
         |key| env::var_os(key),
         nvidia_driver_loaded(),
         aarch64_linux,
+        kiosk,
         force_software,
     ) {
         // SAFETY: the caller guarantees single-threaded startup.
@@ -198,6 +250,7 @@ mod tests {
         environment: &[(&str, &str)],
         nvidia_driver: bool,
         aarch64_linux: bool,
+        kiosk: bool,
         force_software: bool,
     ) -> Vec<(&'static str, &'static str)> {
         defaults(
@@ -209,6 +262,7 @@ mod tests {
             },
             nvidia_driver,
             aarch64_linux,
+            kiosk,
             force_software,
         )
     }
@@ -218,7 +272,7 @@ mod tests {
         nvidia_driver: bool,
         aarch64_linux: bool,
     ) -> Vec<(&'static str, &'static str)> {
-        settings_with_options(environment, nvidia_driver, aarch64_linux, false)
+        settings_with_options(environment, nvidia_driver, aarch64_linux, false, false)
     }
 
     fn settings_with(
@@ -257,28 +311,39 @@ mod tests {
     }
 
     #[test]
-    fn aarch64_wayland_sessions_keep_dmabuf_and_prefer_native_wayland() {
+    fn aarch64_wayland_sessions_keep_dmabuf_prefer_wayland_and_disable_at_spi() {
+        let expected = vec![
+            ("GDK_BACKEND", "wayland"),
+            ("NO_AT_BRIDGE", "1"),
+            ("GTK_A11Y", "none"),
+            ("WEBKIT_SKIA_GPU_PAINTING_THREADS", "2"),
+            ("WEBKIT_SKIA_CPU_PAINTING_THREADS", "2"),
+        ];
         assert_eq!(
             settings_with_arch(
                 &[("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")],
                 false,
                 true,
             ),
-            vec![("GDK_BACKEND", "wayland")]
+            expected
         );
         assert_eq!(
             settings_with_arch(&[("WAYLAND_DISPLAY", "wayland-0")], false, true),
-            vec![("GDK_BACKEND", "wayland")]
+            expected
         );
     }
 
     #[test]
     fn aarch64_software_flag_disables_dmabuf_renderer() {
         assert_eq!(
-            settings_with_options(&[("WAYLAND_DISPLAY", "wayland-0")], false, true, true),
+            settings_with_options(&[("WAYLAND_DISPLAY", "wayland-0")], false, true, true, true),
             vec![
                 ("WEBKIT_DISABLE_DMABUF_RENDERER", "1"),
                 ("GDK_BACKEND", "wayland"),
+                ("NO_AT_BRIDGE", "1"),
+                ("GTK_A11Y", "none"),
+                ("WEBKIT_SKIA_GPU_PAINTING_THREADS", "2"),
+                ("WEBKIT_SKIA_CPU_PAINTING_THREADS", "2"),
             ]
         );
     }
@@ -287,7 +352,13 @@ mod tests {
     fn aarch64_x11_sessions_keep_dmabuf_and_prefer_x11() {
         assert_eq!(
             settings_with_arch(&[("DISPLAY", ":0")], false, true),
-            vec![("GDK_BACKEND", "x11,wayland")]
+            vec![
+                ("GDK_BACKEND", "x11,wayland"),
+                ("NO_AT_BRIDGE", "1"),
+                ("GTK_A11Y", "none"),
+                ("WEBKIT_SKIA_GPU_PAINTING_THREADS", "2"),
+                ("WEBKIT_SKIA_CPU_PAINTING_THREADS", "2"),
+            ]
         );
     }
 
@@ -347,6 +418,10 @@ mod tests {
                             ("DISPLAY", ":0"),
                             ("GDK_BACKEND", backend),
                             ("WEBKIT_DISABLE_DMABUF_RENDERER", renderer),
+                            ("NO_AT_BRIDGE", "0"),
+                            ("GTK_A11Y", "atk"),
+                            ("WEBKIT_SKIA_GPU_PAINTING_THREADS", "4"),
+                            ("WEBKIT_SKIA_CPU_PAINTING_THREADS", "4"),
                         ],
                         nvidia_driver,
                         aarch64_linux,

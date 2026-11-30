@@ -15,12 +15,20 @@ function readStoredMode(): PerformanceMode | null {
 }
 
 function detectDefaultMode(): PerformanceMode {
+  if (typeof window !== 'undefined') {
+    const injected = (window as Window & { __CPA_DEFAULT_PERF_MODE__?: unknown }).__CPA_DEFAULT_PERF_MODE__;
+    if (injected === 'lite' || injected === 'full') return injected;
+  }
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement.dataset.perfMode;
+    if (attr === 'lite' || attr === 'full') return attr;
+  }
   if (typeof navigator === 'undefined') return 'full';
   const platform = (navigator.platform ?? '').toLowerCase();
   const ua = (navigator.userAgent ?? '').toLowerCase();
-  // Enable performance-first mode automatically on Linux ARM / Raspberry Pi
-  // (WebKitGTK on aarch64/arm) and Linux Tauri WebKitGTK builds where software
-  // blurs, transitions, and JS overlay scrollbars cause noticeable frame drops.
+  // Fallback heuristic when not running inside the Linux aarch64/kiosk Tauri
+  // WebView (which injects __CPA_DEFAULT_PERF_MODE__ at DocumentStart because
+  // modern WebKitGTK spoofs navigator.platform/userAgent as Linux x86_64).
   const isArmLinux = (platform.includes('linux') || ua.includes('linux'))
     && (platform.includes('aarch64') || platform.includes('arm') || ua.includes('aarch64') || ua.includes('arm'));
   return isArmLinux ? 'lite' : 'full';

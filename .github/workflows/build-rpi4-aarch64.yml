@@ -170,8 +170,9 @@ jobs:
 
           ### Highlights
           - **Cage Kiosk Mode**: Borderless fullscreen (\`--kiosk\` / \`CPA_KIOSK=1\`), no GTK titlebar, no tray/close-prompt traps, \`cage -s\` VT switching preserved.
-          - **Void Linux + \`seatd\`**: Auto-creates \`XDG_RUNTIME_DIR\`, selects \`LIBSEAT_BACKEND=seatd\`, wraps with \`dbus-run-session\` when available, and short-circuits D-Bus probes when headless.
-          - **RPi4 Performance**: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped binary, WebKitGTK DMA-BUF + native Wayland, and automatic \`lite\` UI mode.
+          - **Void Linux + \`seatd\`**: Auto-creates \`XDG_RUNTIME_DIR\`, selects \`LIBSEAT_BACKEND=seatd\`, disables AT-SPI D-Bus overhead (\`NO_AT_BRIDGE=1\`, \`GTK_A11Y=none\`), and caps WebKit Skia painting threads for responsive input.
+          - **RPi4 Performance**: \`-C target-cpu=${{ env.TARGET_CPU }}\`, fat LTO, \`codegen-units=1\`, \`panic=abort\`, stripped binary, WebKitGTK DMA-BUF + native Wayland, smooth scrolling disabled, and guaranteed \`lite\` UI mode injected at DocumentStart.
+          - **Tip for 1440p / 4K monitors**: Appending \`video=HDMI-A-1:1920x1080@60\` to \`/boot/cmdline.txt\` reduces GPU pixel load by 44%+ on RPi4B.
           EOF
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

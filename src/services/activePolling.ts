@@ -1,3 +1,5 @@
+import { isLitePerformanceMode } from './performanceMode';
+
 export type ActivitySource = {
   active: () => boolean;
   subscribe: (listener: () => void) => () => void;
@@ -7,13 +9,14 @@ export type ActivitySource = {
 export function startActivePolling(
   source: ActivitySource, refresh: () => void, interval: number, pause: () => void = () => {},
 ) {
+  const effectiveInterval = isLitePerformanceMode() ? Math.max(interval * 2, interval) : interval;
   let timer: ReturnType<typeof setInterval> | undefined;
   const update = () => {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
     if (source.active()) {
       refresh();
-      timer = setInterval(() => { if (source.active()) refresh(); }, interval);
+      timer = setInterval(() => { if (source.active()) refresh(); }, effectiveInterval);
     } else pause();
   };
   const unsubscribe = source.subscribe(update);

@@ -49,6 +49,8 @@ If you need software rendering fallback on a specific display/driver:
 proxy-gui-cage --software
 ```
 
+> **Tip for 1440p / 4K monitors:** Raspberry Pi 4B's V3D GPU renders much more smoothly at 1080p than 1440p/4K (44%+ fewer pixels per frame). You can lock HDMI output to 1080p60 by appending `video=HDMI-A-1:1920x1080@60` to `/boot/cmdline.txt` and rebooting.
+
 ## Feature Tour
 
 ### Home dashboard and local API endpoints

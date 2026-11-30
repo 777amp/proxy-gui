@@ -2831,6 +2831,8 @@ fn main() {
                 webview_recovery::install(&window)?;
             }
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                linux_graphics::configure_main_webview(&window, kiosk_mode);
                 window.set_background_color(Some(tauri::window::Color(255, 255, 255, 255)))?;
             }
             if remote_launch {

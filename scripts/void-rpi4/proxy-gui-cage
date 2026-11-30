@@ -43,6 +43,15 @@ export XDG_SESSION_TYPE=wayland
 export GDK_BACKEND=wayland
 export CPA_KIOSK=1
 
+# Disable AT-SPI accessibility D-Bus bridge (eliminates org.a11y.Bus / at-spi2-registryd
+# event serialization overhead on every mouse hover and DOM update).
+export NO_AT_BRIDGE="${NO_AT_BRIDGE:-1}"
+export GTK_A11Y="${GTK_A11Y:-none}"
+
+# Cap WebKitGTK Skia painting threads so Cage/libinput stay responsive on 4-core RPi4B.
+export WEBKIT_SKIA_GPU_PAINTING_THREADS="${WEBKIT_SKIA_GPU_PAINTING_THREADS:-2}"
+export WEBKIT_SKIA_CPU_PAINTING_THREADS="${WEBKIT_SKIA_CPU_PAINTING_THREADS:-2}"
+
 # Optional --software flag disables WebKitGTK DMA-BUF if a monitor/Mesa driver hits quirks.
 for arg in "$@"; do
   if [ "$arg" = "--software" ]; then
