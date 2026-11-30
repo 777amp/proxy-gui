@@ -156,7 +156,7 @@ jobs:
           \`\`\`sh
           curl -fsSL https://github.com/${REPO_SLUG}/releases/latest/download/install-void-rpi4.sh | sudo sh
           \`\`\`
-          > Installs Void dependencies (\`cage\`, \`seatd\`, \`dbus\`, \`webkit2gtk41\`, \`gtk+3\`, \`libsoup3\`, \`mesa-dri\`, \`font-dejavu-ttf\`), enables \`dbus\`/\`seatd\` \`runit\` services, adds your user to \`_seatd\`/\`video\`/\`input\`/\`render\`, verifies SHA-256, and installs to \`/opt/proxy-gui\` + \`/usr/local/bin/proxy-gui-cage\`.
+          > Installs Void dependencies (\`cage\`, \`seatd\`, \`dbus\`, \`libwebkit2gtk41\`, \`gtk+3\`, \`libsoup3\`, \`mesa-dri\`, \`dejavu-fonts-ttf\`), enables \`dbus\`/\`seatd\` \`runit\` services, adds your user to \`_seatd\`/\`video\`/\`input\`/\`render\`, verifies SHA-256, and installs to \`/opt/proxy-gui\` + \`/usr/local/bin/proxy-gui-cage\`.
           > If this is your first install, log out and back into your TTY once so new group memberships apply.
 
           ### Paste to Run (through Cage from TTY)

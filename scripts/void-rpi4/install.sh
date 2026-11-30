@@ -48,11 +48,11 @@ xbps-install -Sy \
   cage \
   seatd \
   dbus \
-  webkit2gtk41 \
+  libwebkit2gtk41 \
   gtk+3 \
   libsoup3 \
   mesa-dri \
-  font-dejavu-ttf \
+  dejavu-fonts-ttf \
   ca-certificates \
   curl \
   tar
