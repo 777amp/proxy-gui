@@ -1,0 +1,46 @@
+name: Summarize a CI failure
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed workflow run ID in this repository
+        required: true
+        type: string
+      run_attempt:
+        description: Run attempt (blank for latest)
+        type: string
+      job_id:
+        description: Failed job ID (blank to select up to three)
+        type: string
+      share_logs:
+        description: Confirm redacted excerpts may be sent to the configured model provider
+        type: boolean
+        default: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  summarize:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.share_logs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: repository-ai
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node actions/gpt-6.2-sol/src/ci-failure.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_KEY: ${{ secrets.VERCEL_API_KEY }}
+          AI_MODEL: ${{ vars.AI_GATEWAY_MODEL }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+          JOB_ID: ${{ inputs.job_id }}
+          SHARE_LOGS: ${{ inputs.share_logs }}

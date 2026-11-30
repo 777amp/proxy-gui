@@ -1,0 +1,33 @@
+name: Repository AI
+description: Generate text or structured JSON through Vercel Gateway Flex or another provider
+inputs:
+  prompt:
+    description: Input text
+    required: true
+  system:
+    description: Trusted system instructions
+  schema:
+    description: Optional JSON Schema for structured output
+  model:
+    description: Provider model identifier
+    required: true
+  api-key:
+    description: API key for the selected provider
+    required: true
+  provider:
+    description: gateway, openrouter, or openai
+    default: gateway
+  service-tier:
+    description: flex or default (Gateway only)
+outputs:
+  text:
+    description: Model response
+  json:
+    description: Parsed JSON when a schema is supplied
+  requested-tier:
+    description: Requested service tier
+  applied-tier:
+    description: Reported service tier, or unknown
+runs:
+  using: node24
+  main: src/main.ts
