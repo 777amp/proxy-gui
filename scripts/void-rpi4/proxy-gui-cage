@@ -43,8 +43,10 @@ export XDG_SESSION_TYPE=wayland
 export GDK_BACKEND=wayland
 export CPA_KIOSK=1
 
-# Disable AT-SPI accessibility D-Bus bridge (eliminates org.a11y.Bus / at-spi2-registryd
-# event serialization overhead on every mouse hover and DOM update).
+# Disable AT-SPI accessibility D-Bus bridge and session D-Bus (eliminates
+# dbus-daemon + org.a11y.Bus + at-spi2-registryd startup and per-keystroke IPC).
+unset DBUS_SESSION_BUS_ADDRESS || true
+unset AT_SPI_BUS_ADDRESS || true
 export NO_AT_BRIDGE="${NO_AT_BRIDGE:-1}"
 export GTK_A11Y="${GTK_A11Y:-none}"
 
@@ -61,8 +63,4 @@ for arg in "$@"; do
 done
 
 # Cage -s enables Ctrl+Alt+F1..F6 VT switching so you are never trapped in kiosk mode.
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
-  exec dbus-run-session -- cage -s -- "$APP_BIN" --kiosk "$@"
-else
-  exec cage -s -- "$APP_BIN" --kiosk "$@"
-fi
+exec cage -s -- "$APP_BIN" --kiosk "$@"

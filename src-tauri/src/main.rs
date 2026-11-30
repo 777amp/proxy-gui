@@ -2852,19 +2852,6 @@ fn main() {
             if let Err(error) = network_proxy::refresh(app.state::<GuiConfigState>().inner()) {
                 eprintln!("Failed to read startup proxy settings: {error}");
             }
-            if let Err(error) = codex_catalog::validate_embedded_catalog() {
-                eprintln!("Invalid bundled Codex model catalog: {error}");
-            }
-            if let Err(error) = load_codex_model_catalog_override(app.handle()) {
-                eprintln!("Failed to load Codex model catalog update file; using bundled catalog: {error}");
-            }
-            if let Err(error) = load_codex_model_customizations(app.handle()) {
-                eprintln!("Failed to load Codex custom model configuration: {error}");
-            }
-            if let Err(error) = load_agent_system_prompts(app.handle()) {
-                eprintln!("Failed to load agent system prompt configuration: {error}");
-            }
-            restore_agent_prompt_proxies(app.handle().clone());
             if !kiosk_mode {
                 if let Err(error) = restore_main_window_geometry(app.handle()) {
                     eprintln!("{error}");
@@ -2892,6 +2879,25 @@ fn main() {
             }
 
             start_linux_activation_for_main_window(app.handle());
+
+            // Run catalog validation and agent prompt disk loads off the main thread
+            // so the main window paints immediately on low-power devices (e.g. RPi4B).
+            let startup_loads_app = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(error) = codex_catalog::validate_embedded_catalog() {
+                    eprintln!("Invalid bundled Codex model catalog: {error}");
+                }
+                if let Err(error) = load_codex_model_catalog_override(&startup_loads_app) {
+                    eprintln!("Failed to load Codex model catalog update file; using bundled catalog: {error}");
+                }
+                if let Err(error) = load_codex_model_customizations(&startup_loads_app) {
+                    eprintln!("Failed to load Codex custom model configuration: {error}");
+                }
+                if let Err(error) = load_agent_system_prompts(&startup_loads_app) {
+                    eprintln!("Failed to load agent system prompt configuration: {error}");
+                }
+                restore_agent_prompt_proxies(startup_loads_app);
+            });
 
             if let Err(error) =
                 configuration_watcher::start_configuration_file_watcher(app.handle().clone())

@@ -84,6 +84,7 @@ export function useDialogFocusTrap<T extends HTMLElement>({
     });
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
       if (topModal() !== dialog) return;
       if (event.key === 'Escape') {
         if (!escapeRef.current && !preventEscapeRef.current) return;
@@ -92,7 +93,6 @@ export function useDialogFocusTrap<T extends HTMLElement>({
         escapeRef.current?.();
         return;
       }
-      if (event.key !== 'Tab') return;
 
       const controls = focusableElements(dialog);
       if (controls.length === 0) {

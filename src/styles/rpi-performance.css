@@ -25,9 +25,16 @@
   animation: none !important;
 }
 
-/* Replace translucent blurred surfaces with fast opaque fills. */
+/* Replace translucent blurred surfaces with fast opaque fills and isolate
+ * dialog repaints to their own compositor layer so typing/caret blinks do not
+ * re-composite the entire 1440p/1080p viewport behind the modal. */
 :root[data-perf-mode='lite'] .config-dialog-backdrop {
   background: rgba(0, 0, 0, 0.45);
+}
+
+:root[data-perf-mode='lite'] .app-dialog {
+  transform: translateZ(0);
+  contain: layout style;
 }
 
 :root[data-perf-mode='lite'] .usage-events-table th,

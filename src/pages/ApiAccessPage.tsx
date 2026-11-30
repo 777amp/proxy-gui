@@ -2102,6 +2102,7 @@ export function ApiProviderDialog({
   // null means there has not been a successful listing for this connection.
   const [discoveredModels, setDiscoveredModels] = useState<ModelOption[] | null>(null);
   const [modelDiscoveryOpen, setModelDiscoveryOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [thinkingLevelInput, setThinkingLevelInput] = useState('');
   const [selectedModelNames, setSelectedModelNames] = useState<Set<string>>(
     () => new Set(mergeModelOptions(initialDraft.models).map((model) => model.name.toLowerCase())),
@@ -2440,8 +2441,13 @@ export function ApiProviderDialog({
           </div>
           {modelError && !modelDiscoveryOpen ? <MessageNotice message={modelError} onDismiss={() => setModelError('')} /> : null}
         </div>
-        <details className="provider-advanced-settings surface-sunken">
+        <details
+          className="provider-advanced-settings surface-sunken"
+          open={advancedOpen}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+        >
           <summary>{t('apiAccess.advanced')}</summary>
+          {advancedOpen ? (
           <div className="provider-advanced-fields">
             <AdvancedSettingsGroup title={providerText('modelRules')}>
             <label><span>{t('apiAccess.field.prefix')}</span><input value={draft.prefix ?? ''} onChange={(event) => updateTextField('prefix', event.currentTarget.value)} placeholder={t('apiAccess.prefixPlaceholder')} /></label>
@@ -2548,6 +2554,7 @@ export function ApiProviderDialog({
             </div>
             </AdvancedSettingsGroup>
           </div>
+          ) : null}
         </details>
         {formError ? (
           <MessageNotice message={formError} onDismiss={() => setFormError('')} />
