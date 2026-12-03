@@ -1,0 +1,37 @@
+name: Manual AI prompt
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: Non-sensitive text to send to Vercel AI Gateway
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  prompt:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: repository-ai
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./actions/gpt-6.2-sol
+        id: ai
+        with:
+          model: ${{ vars.AI_GATEWAY_MODEL }}
+          api-key: ${{ secrets.VERCEL_API_KEY }}
+          prompt: ${{ inputs.prompt }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: >-
+          node --input-type=module -e "import {summary} from './actions/gpt-6.2-sol/src/github.ts'; summary('Manual AI report', process.env.RESULT + '\n\nRequested tier: ' + process.env.REQUESTED + '; reported tier: ' + process.env.APPLIED)"
+        env:
+          RESULT: ${{ steps.ai.outputs.text }}
+          REQUESTED: ${{ steps.ai.outputs.requested-tier }}
+          APPLIED: ${{ steps.ai.outputs.applied-tier }}
